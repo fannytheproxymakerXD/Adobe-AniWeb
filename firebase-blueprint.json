@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "Suggestion": {
+      "title": "Suggestion",
+      "description": "A community feature request, bug report, or asset idea posted to the public Make Your Own BFB Intro suggestion board.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short summary of the suggestion.",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed explanation of the idea or issue.",
+          "minLength": 3,
+          "maxLength": 800
+        },
+        "category": {
+          "type": "string",
+          "description": "Suggestion category.",
+          "enum": ["feature", "bug", "asset", "other"],
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "description": "Moderation/roadmap state.",
+          "enum": ["open", "planned", "shipped"],
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the suggestion is visible on the public board."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Public display name shown alongside the suggestion (no PII).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "upvoteCount": {
+          "type": "integer",
+          "description": "Synchronized count of community upvotes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "category",
+        "status",
+        "isPublic",
+        "authorName",
+        "authorUid",
+        "upvoteCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserVote": {
+      "title": "UserVote",
+      "description": "Per-user upvote ledger ensuring one vote per signed-in user per suggestion.",
+      "type": "object",
+      "properties": {
+        "voterUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the voter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "suggestionId": {
+          "type": "string",
+          "description": "ID of the upvoted suggestion.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the vote."
+        }
+      },
+      "required": ["voterUid", "suggestionId", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["grantedAt"]
+    }
+  },
+  "firestore": {
+    "/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/Suggestion" },
+      "description": "Publicly readable community suggestions; only verified signed-in users can post, vote atomically, or edit/delete their own entries."
+    },
+    "/users/{userId}/votes/{suggestionId}": {
+      "schema": { "$ref": "#/entities/UserVote" },
+      "description": "User vote ledger keyed by suggestion ID; synchronized atomically with /suggestions/{suggestionId}.upvoteCount."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Read-only admin registry checked by security rules."
+    }
+  }
+}

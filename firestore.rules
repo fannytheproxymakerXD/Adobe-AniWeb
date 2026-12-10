@@ -1,0 +1,175 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'lexerthegamerxd@gmail.com'
+      );
+    }
+
+    // 3. Entity Validation Helpers
+    function isValidSuggestion(data) {
+      return data.keys().hasAll([
+        'title',
+        'description',
+        'category',
+        'status',
+        'isPublic',
+        'authorName',
+        'authorUid',
+        'upvoteCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title',
+        'description',
+        'category',
+        'status',
+        'isPublic',
+        'authorName',
+        'authorUid',
+        'upvoteCount',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+      data.description is string && data.description.size() >= 3 && data.description.size() <= 800 &&
+      data.category in ['feature', 'bug', 'asset', 'other'] &&
+      data.status in ['open', 'planned', 'shipped'] &&
+      data.isPublic is bool &&
+      data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+      isValidId(data.authorUid) &&
+      data.upvoteCount is int && data.upvoteCount >= 0 && data.upvoteCount <= 1000000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserVote(data) {
+      return data.keys().hasAll(['voterUid', 'suggestionId', 'createdAt']) &&
+        data.keys().hasOnly(['voterUid', 'suggestionId', 'createdAt']) &&
+        isValidId(data.voterUid) &&
+        isValidId(data.suggestionId) &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /suggestions/{suggestionId} {
+      // Everyone can view public suggestions (zero PII stored on these documents)
+      allow get: if isValidId(suggestionId) && existing().isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(suggestionId) &&
+        isValidSuggestion(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().isPublic == true &&
+        incoming().upvoteCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(suggestionId) &&
+        isValidSuggestion(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'open' &&
+            existing().authorUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'updatedAt']) &&
+            incoming().status == existing().status &&
+            incoming().isPublic == existing().isPublic &&
+            incoming().upvoteCount == existing().upvoteCount &&
+            incoming().updatedAt == request.time
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvoteCount']) &&
+            incoming().upvoteCount == existing().upvoteCount + 1 &&
+            !exists(/databases/$(database)/documents/users/$(request.auth.uid)/votes/$(suggestionId)) &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/votes/$(suggestionId))
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvoteCount']) &&
+            incoming().upvoteCount == existing().upvoteCount - 1 &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)/votes/$(suggestionId)) &&
+            !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/votes/$(suggestionId))
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(suggestionId) &&
+        (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    match /users/{userId}/votes/{suggestionId} {
+      allow get: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidId(suggestionId) &&
+        userId == request.auth.uid &&
+        exists(/databases/$(database)/documents/suggestions/$(suggestionId));
+
+      allow list: if isSignedIn() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        resource.data.voterUid == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(suggestionId) &&
+        userId == request.auth.uid &&
+        isValidUserVote(incoming()) &&
+        incoming().voterUid == request.auth.uid &&
+        incoming().suggestionId == suggestionId &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/suggestions/$(suggestionId)) &&
+        getAfter(/databases/$(database)/documents/suggestions/$(suggestionId)).data.upvoteCount ==
+          get(/databases/$(database)/documents/suggestions/$(suggestionId)).data.upvoteCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(suggestionId) &&
+        userId == request.auth.uid &&
+        exists(/databases/$(database)/documents/suggestions/$(suggestionId)) &&
+        getAfter(/databases/$(database)/documents/suggestions/$(suggestionId)).data.upvoteCount ==
+          get(/databases/$(database)/documents/suggestions/$(suggestionId)).data.upvoteCount - 1;
+    }
+  }
+}

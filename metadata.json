@@ -1,0 +1,6 @@
+{
+  "name": "Abode AniWeb",
+  "description": "Web-based 2D vector animation studio for creating projects, reading real .fla files, animating timelines, and exporting .fla archives.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
